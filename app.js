@@ -1,9 +1,11 @@
 import{initializeApp}from"https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import{getAuth,onAuthStateChanged,signInWithEmailAndPassword,createUserWithEmailAndPassword,sendPasswordResetEmail,signOut,updateProfile}from"https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import{getMessaging,getToken,isSupported}from"https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging.js";
 import{initializeFirestore,persistentLocalCache,persistentMultipleTabManager,doc,getDoc,setDoc,deleteDoc,collection,onSnapshot,writeBatch}from"https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 const app=initializeApp({apiKey:"AIzaSyAy_ircGJ4UN0hHsP3rZzJSNcWLycHzev0",authDomain:"aksam-sofrasi.firebaseapp.com",projectId:"aksam-sofrasi",storageBucket:"aksam-sofrasi.firebasestorage.app",messagingSenderId:"903035915770",appId:"1:903035915770:web:4da883ef7a2fd763be6843"});
 const auth=getAuth(app);
 let fs;try{fs=initializeFirestore(app,{localCache:persistentLocalCache({tabManager:persistentMultipleTabManager()})})}catch(e){fs=initializeFirestore(app,{})}
+const VAPID="BKGQ1ETpeVYXDF397EnGj6HBaz-tKuuiFAvjFRScUTT3y0SUWX3DaQMFsAUNl6iDz8I9DCNL70Tr5L2KB71V_wA";
 let USER=null,EV=null,EVDOC={},UYE={},unsubs=[],authMode="giris",authErr="",busy=false;
 
 const SLOTS=[["corba","Çorba","#e0a040"],["ana","Ana yemek","#c63a26"],["yan","Yanında","#b08a5a"],["salata","Salata","#3f9a4a"],["tatli","Tatlı","#8a4b93"]];
@@ -127,6 +129,7 @@ function settingsSheet(){openSheet("Ayarlar",`<label class="f">Kaç kişiyiz? (t
  ${hedef()?`<div class="qty"><button data-a="hedefd" data-v="-50" aria-label="50 azalt">−</button><input readonly value="${hedef()}" aria-label="Kalori hedefi"><span class="u">kcal</span><button data-a="hedefd" data-v="50" aria-label="50 artır">+</button></div><p class="note" style="margin-top:10px">Mevcut planı hedefe uydurmak için Plan sekmesinde <b>Kilitsizleri yenile</b>'ye dokunun.</p>`:""}
  <h2>Ev: ${esc(EVDOC.ad||"")}</h2><p class="note">Aile üyeleri uygulamada hesap açıp <b>Davet kodum var</b> bölümüne bu kodu yazarak evinize katılır.</p><div class="code">${esc(EVDOC.kod||"")}</div><button class="btn" data-a="copylink">Davet bağlantısını kopyala</button>
  <h2>Üyeler (${Object.keys(UYE).length})</h2><div class="list">${Object.values(UYE).map(u=>`<div class="row"><span class="nm">${esc(u.ad||"İsimsiz")}</span></div>`).join("")}</div>
+ <h2>Bildirimler</h2>${bildirimHTML()}
  <h2>Hesap</h2><p class="note">${esc(USER?.email||"")}</p><button class="btn" data-a="logout">Çıkış yap</button>
  <h2>Kalori verisi</h2><p class="note">Besin değerleri USDA FoodData Central referans değerlerine dayanan yaklaşık değerlerdir. Kızartmalarda yağın yaklaşık %15'inin yiyeceğe geçtiği varsayılır.</p>`)}
 let fRows=1;
@@ -237,6 +240,23 @@ function startEv(ev){stopEv();EV=ev;authErr="";render();
  for(const col of["plan","kiler","tarif","ayar","rapor"])unsubs.push(onSnapshot(collection(fs,"evler",ev,col),s=>{if(!s.metadata.fromCache){clearTimeout(timer);ready.add(col)}const o={};s.forEach(d=>o[d.id]=d.data());SV[col]=o;
   if(col==="rapor"){lastRep=o.eksik?JSON.stringify({kisi:o.eksik.kisi,hafta:o.eksik.hafta}):"";schedule();return}if(col==="tarif")rebuild();schedule()},e=>{clearTimeout(timer);if(e.code==="permission-denied"){canWrite=false;render()}}))}
 document.addEventListener("keydown",e=>{if(e.key==="Enter"&&!EV){const b=$(".auth .btn.pri");if(b&&e.target.tagName==="INPUT")b.click()}});
+
+
+/* ---------- push notifications ---------- */
+const standalone=()=>{try{return navigator.standalone===true||matchMedia("(display-mode: standalone)").matches}catch(e){return false}};
+const tokKey="aksam-sofrasi-token";
+function bildirimHTML(){const ios=/iPhone|iPad|iPod/.test(navigator.userAgent);
+ if(ios&&!standalone())return`<p class="note">iPhone'da bildirim alabilmek için uygulamayı önce ana ekrana ekleyin: Safari'de <b>Paylaş &gt; Ana Ekrana Ekle</b>. Sonra ana ekrandaki simgeden açıp buraya dönün.</p>`;
+ if(!("Notification"in window)||!("serviceWorker"in navigator))return`<p class="note">Bu tarayıcı bildirimleri desteklemiyor.</p>`;
+ let on=false;try{on=Notification.permission==="granted"&&!!localStorage.getItem(tokKey)}catch(e){}
+ if(Notification.permission==="denied")return`<p class="note">Bildirim izni kapalı. iPhone'da <b>Ayarlar &gt; Bildirimler &gt; Akşam Sofrası</b> bölümünden açabilirsiniz.</p>`;
+ return on?`<p class="note"><b>Bu telefonda bildirimler açık.</b> Her pazartesi sabahı bir sonraki haftanın eksik listesi gelir.</p><button class="btn sm" data-a="pushon">Yeniden kaydet</button>`
+  :`<p class="note">Her pazartesi sabahı, bir sonraki haftanın eksik listesi bu telefona bildirim olarak gelir.</p><button class="btn pri" data-a="pushon">Bu telefonda bildirimleri aç</button>`}
+async function pushOn(){try{if(!(await isSupported()))return toast("Bu cihaz bildirimleri desteklemiyor.");const p=await Notification.requestPermission();if(p!=="granted")return toast("Bildirim izni verilmedi.");
+ const reg=await navigator.serviceWorker.ready;const t=await getToken(getMessaging(app),{vapidKey:VAPID,serviceWorkerRegistration:reg});if(!t)return toast("Bildirim kaydı alınamadı, tekrar deneyin.");
+ const old=(()=>{try{return localStorage.getItem(tokKey)}catch(e){return null}})();if(old&&old!==t)deleteDoc(doc(fs,"evler",EV,"cihazlar",old)).catch(()=>{});
+ await setDoc(doc(fs,"evler",EV,"cihazlar",t),{uid:USER.uid,ad:USER.displayName||"",t:Date.now()});try{localStorage.setItem(tokKey,t)}catch(e){}toast("Bildirimler açıldı.");settingsSheet()}catch(e){toast("Bildirimler açılamadı: "+(e&&e.code?e.code:"bilinmeyen hata"))}}
+document.addEventListener("click",e=>{const b=e.target.closest('[data-a="pushon"]');if(b&&EV)pushOn()});
 
 /* ---------- boot ---------- */
 async function boot(){authMode="yukleniyor";renderAuth();try{const[a,b]=await Promise.all([fetch("data/malzeme.json").then(r=>r.json()),fetch("data/tarifler.json").then(r=>r.json())]);ING=a;BASE=b}catch(e){$("#view").innerHTML=`<p class="empty">Tarifler yüklenemedi. İnternet bağlantınızı kontrol edip sayfayı yenileyin.</p>`;return}rebuild();

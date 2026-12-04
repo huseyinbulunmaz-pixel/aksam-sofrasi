@@ -1,0 +1,39 @@
+name: Haftalık eksik bildirimi
+on:
+  schedule:
+    - cron: "41 5 * * 1"   # Pazartesi 08:41 (İstanbul)
+  workflow_dispatch:
+    inputs:
+      deneme:
+        description: "Deneme bildirimi olarak gönder"
+        type: boolean
+        default: true
+permissions:
+  contents: write
+jobs:
+  gonder:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Bağımlılıkları kur
+        run: npm install --no-save firebase-admin@12
+      - name: Bildirimleri gönder
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          TEST: ${{ github.event_name == 'workflow_dispatch' && inputs.deneme && '1' || '0' }}
+        run: node scripts/bildirim.mjs
+      # GitHub, 60 gün değişiklik olmayan depolarda zamanlanmış işleri durdurur; bunu önlemek için ayda bir boş kayıt atar.
+      - name: Zamanlayıcıyı canlı tut
+        if: github.event_name == 'schedule'
+        run: |
+          last=$(git log -1 --format=%ct)
+          now=$(date +%s)
+          if [ $(( (now - last) / 86400 )) -gt 40 ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit --allow-empty -m "Zamanlayıcıyı canlı tut"
+            git push
+          fi
