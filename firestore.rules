@@ -1,0 +1,49 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function isMember(ev) { return signedIn() && exists(/databases/$(database)/documents/evler/$(ev)/uyeler/$(request.auth.uid)); }
+
+    // Her kullanıcı yalnızca kendi kaydını görür ve değiştirir (hangi eve bağlı olduğu)
+    match /users/{uid} {
+      allow read, write: if signedIn() && request.auth.uid == uid;
+    }
+
+    // Davet kodu -> ev eşlemesi. Kod bilinmeden listelenemez.
+    match /davet/{kod} {
+      allow get: if signedIn();
+      allow list: if false;
+      allow create: if signedIn()
+        && getAfter(/databases/$(database)/documents/evler/$(request.resource.data.ev)).data.sahip == request.auth.uid
+        && getAfter(/databases/$(database)/documents/evler/$(request.resource.data.ev)).data.kod == kod;
+      allow update, delete: if signedIn() && get(/databases/$(database)/documents/evler/$(resource.data.ev)).data.sahip == request.auth.uid;
+    }
+
+    match /evler/{ev} {
+      allow create: if signedIn() && request.resource.data.sahip == request.auth.uid;
+      allow read: if isMember(ev);
+      allow update: if isMember(ev)
+        && request.resource.data.sahip == resource.data.sahip
+        && request.resource.data.kod == resource.data.kod;
+      allow delete: if signedIn() && resource.data.sahip == request.auth.uid;
+
+      // Üyelik: kişi yalnızca kendini, geçerli davet koduyla ekleyebilir
+      match /uyeler/{uid} {
+        allow read: if isMember(ev);
+        allow create: if signedIn() && request.auth.uid == uid
+          && getAfter(/databases/$(database)/documents/davet/$(request.resource.data.kod)).data.ev == ev;
+        allow update: if signedIn() && request.auth.uid == uid
+          && request.resource.data.kod == resource.data.kod;
+        allow delete: if signedIn() && (request.auth.uid == uid
+          || get(/databases/$(database)/documents/evler/$(ev)).data.sahip == request.auth.uid);
+      }
+
+      // Plan, kiler, tarifler, ayarlar, rapor, cihazlar: evin tüm üyeleri okur ve yazar
+      match /{col}/{id} {
+        allow read: if col != "uyeler" && isMember(ev);
+        allow write: if col != "uyeler" && signedIn()
+          && existsAfter(/databases/$(database)/documents/evler/$(ev)/uyeler/$(request.auth.uid));
+      }
+    }
+  }
+}
