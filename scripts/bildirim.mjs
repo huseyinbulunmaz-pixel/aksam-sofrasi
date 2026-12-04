@@ -30,7 +30,6 @@ async function ev(evDoc) {
   const ref = evDoc.ref;
   const [planS, kilerS, tarifS, ayarS, cihazS] = await Promise.all(["plan", "kiler", "tarif", "ayar", "cihazlar"].map(c => ref.collection(c).get()));
   const tokens = cihazS.docs.map(d => d.id);
-  if (!tokens.length) return { ev: evDoc.id, gonderilen: 0, not: "cihaz yok" };
   const BY = Object.fromEntries(RECS.map(r => [r.id, r]));
   tarifS.forEach(d => { const v = d.data(); if (v && Array.isArray(v.g)) BY[d.id] = { s: Number(v.s) || 4, g: v.g }; });
   const plan = {}; planS.forEach(d => plan[d.id] = d.data());
@@ -50,7 +49,9 @@ async function ev(evDoc) {
   else if (!keys.length) { title = "Gelecek haftanın malzemeleri tamam"; body = aralik + ": " + gun + " akşamın tüm malzemeleri evde görünüyor."; }
   else { title = "Gelecek hafta için " + keys.length + " eksik malzeme"; const items = keys.map(k => ING[k].n + " " + (ING[k].st ? "" : amt(k, buy(k, miss[k])))).map(s => s.trim()); body = aralik + ": " + items.slice(0, 8).join(", ") + (items.length > 8 ? " ve " + (items.length - 8) + " malzeme daha." : "."); }
   if (process.env.TEST === "1") title = "[Deneme] " + title;
-  const res = await fcm.sendEachForMulticast({ tokens, data: { title, body, url: URL_APP + "#eksik", tag: "haftalik-eksik" }, webpush: { headers: { Urgency: "high", TTL: "86400" } } });
+  await ref.collection("bildirim").doc("son").set({ title, body, t: Date.now(), aralik });
+  if (!tokens.length) return { ev: evDoc.id, gonderilen: 0, not: "cihaz yok" };
+  const res = await fcm.sendEachForMulticast({ tokens, data: { title, body, url: URL_APP, tag: "haftalik-eksik" }, webpush: { headers: { Urgency: "high", TTL: "86400" } } });
   const bad = [];
   res.responses.forEach((r, i) => { if (!r.success && ["messaging/registration-token-not-registered", "messaging/invalid-registration-token"].includes(r.error?.code)) bad.push(tokens[i]); });
   await Promise.all(bad.map(t => ref.collection("cihazlar").doc(t).delete()));

@@ -23,7 +23,7 @@ const add=(d,n)=>{const x=new Date(d.getFullYear(),d.getMonth(),d.getDate());x.s
 const mon=d=>add(d,-((d.getDay()+6)%7));
 const today=()=>ymd(new Date());
 const dl=s=>{const d=pd(s);return d.getDate()+" "+AY[d.getMonth()].slice(0,3)};
-const SV={plan:{},kiler:{},tarif:{},ayar:{}};
+const SV={plan:{},kiler:{},tarif:{},ayar:{},rapor:{},bildirim:{}};
 let ING={},BASE=[],R=[],BY={},db=null,canWrite=true;
 const st={tab:"plan",mode:"hafta",anchor:mon(new Date()),cat:"hepsi",q:"",ek:"7",kq:""};
 const kisi=()=>Math.max(1,Number(SV.ayar.genel?.kisi)||4);
@@ -98,7 +98,7 @@ function vKiler(){const items=Object.entries(SV.kiler).filter(([k,v])=>ING[k]&&!
  <div class="list">${st2.map(k=>{const o=stapleOut(k);return`<div class="row"><span class="nm">${esc(ING[k].n)}</span><button class="tog ${o?"off":"on"}" data-a="stog" data-k="${k}">${o?"Yok":"Var"}</button></div>`}).join("")}</div>`}
 function vEksik(){const R2={"7":[0,6,"Önümüzdeki 7 gün"],"14":[7,13,"Sonraki hafta (7–13. gün)"],"30":[0,29,"30 gün"]}[st.ek];const m=missing(R2[0],R2[1]);const keys=Object.keys(m).sort((a,b)=>ING[a].n.localeCompare(ING[b].n,"tr"));const grp={};for(const k of keys)(grp[ING[k].r]=grp[ING[k].r]||[]).push(k);
  const t=pd(today()),a=add(t,R2[0]),b=add(t,R2[1]);
- return`<div class="seg" role="group" aria-label="Dönem" style="margin-bottom:10px;flex-wrap:wrap">${[["7","7 gün"],["14","Sonraki hafta"],["30","30 gün"]].map(([k,l])=>`<button data-a="ek" data-v="${k}" aria-pressed="${st.ek===k}">${l}</button>`).join("")}</div>
+ return`${sonBildirim()}<div class="seg" role="group" aria-label="Dönem" style="margin-bottom:10px;flex-wrap:wrap">${[["7","7 gün"],["14","Sonraki hafta"],["30","30 gün"]].map(([k,l])=>`<button data-a="ek" data-v="${k}" aria-pressed="${st.ek===k}">${l}</button>`).join("")}</div>
  <p class="note"><b>${R2[2]}</b>: ${a.getDate()} ${AY[a.getMonth()].slice(0,3)} – ${b.getDate()} ${AY[b.getMonth()].slice(0,3)} · ${kisi()} kişilik. Miktarlar alışverişe uygun yuvarlanır. Önceki günlerde kullanılacak malzemeler hesaba katılır.</p>
  ${keys.length?`<div class="bar"><button class="btn pri" data-a="allbuy">Hepsini aldım</button><button class="btn" data-a="copy">Listeyi kopyala</button></div>${Object.keys(grp).sort().map(g=>`<h2 style="font-size:15px;color:var(--mute)">${esc(g)}</h2><div class="list">${grp[g].map(k=>{const d=ING[k];return`<div class="row"><span class="nm">${esc(d.n)}<small>${d.st?"evde yok olarak işaretli":"evde: "+amt(k,have(k))}</small></span><span class="r" style="color:var(--ink);font-weight:600">${d.st?"1 paket":amt(k,buy(k,m[k]))}</span><button class="btn sm" data-a="bought" data-k="${k}" data-x="${buy(k,m[k])}">Aldım</button></div>`}).join("")}</div>`).join("")}`
  :`<div class="list"><p class="empty">${Object.keys(needs(R2[0],R2[1])).length?"Bu dönemdeki tüm yemeklerin malzemesi evde var.":"Bu dönem için planlanmış yemek yok. Plan sekmesinden menü oluşturun."}</p></div>`}
@@ -233,11 +233,11 @@ function authAct(a,b){switch(a){
  case"copylink":{const u=location.origin+location.pathname+"?kod="+(EVDOC.kod||"");navigator.clipboard.writeText("Akşam Sofrası'na katıl: "+u+"\nDavet kodu: "+(EVDOC.kod||"")).then(()=>toast("Davet bağlantısı kopyalandı. WhatsApp'tan gönderebilirsiniz."),()=>toast("Kopyalanamadı. Kodu elle paylaşın: "+(EVDOC.kod||"")));return true}
  }return false}
 function stopEv(){for(const u of unsubs)try{u()}catch(e){}unsubs=[];EV=null;EVDOC={};UYE={};for(const c of Object.keys(SV))SV[c]={};ready.clear();lastRep="";canWrite=true;rebuild()}
-function startEv(ev){stopEv();EV=ev;authErr="";render();
+function startEv(ev){stopEv();EV=ev;authErr="";render();setTimeout(bekleyeniGoster,0);
  const timer=setTimeout(()=>toast("Veriler henüz alınamadı; internet bağlantınızı kontrol edin."),10000);
  unsubs.push(onSnapshot(doc(fs,"evler",ev),s=>{EVDOC=s.data()||{};render()},e=>{clearTimeout(timer);if(e.code==="permission-denied"){toast("Bu eve erişiminiz yok.");stopEv();renderAuth()}}));
  unsubs.push(onSnapshot(collection(fs,"evler",ev,"uyeler"),s=>{UYE={};s.forEach(d=>UYE[d.id]=d.data())},()=>{}));
- for(const col of["plan","kiler","tarif","ayar","rapor"])unsubs.push(onSnapshot(collection(fs,"evler",ev,col),s=>{if(!s.metadata.fromCache){clearTimeout(timer);ready.add(col)}const o={};s.forEach(d=>o[d.id]=d.data());SV[col]=o;
+ for(const col of["plan","kiler","tarif","ayar","rapor","bildirim"])unsubs.push(onSnapshot(collection(fs,"evler",ev,col),s=>{if(!s.metadata.fromCache){clearTimeout(timer);ready.add(col)}const o={};s.forEach(d=>o[d.id]=d.data());SV[col]=o;
   if(col==="rapor"){lastRep=o.eksik?JSON.stringify({kisi:o.eksik.kisi,hafta:o.eksik.hafta}):"";schedule();return}if(col==="tarif")rebuild();schedule()},e=>{clearTimeout(timer);if(e.code==="permission-denied"){canWrite=false;render()}}))}
 document.addEventListener("keydown",e=>{if(e.key==="Enter"&&!EV){const b=$(".auth .btn.pri");if(b&&e.target.tagName==="INPUT")b.click()}});
 
@@ -257,6 +257,16 @@ async function pushOn(){try{if(!(await isSupported()))return toast("Bu cihaz bil
  const old=(()=>{try{return localStorage.getItem(tokKey)}catch(e){return null}})();if(old&&old!==t)deleteDoc(doc(fs,"evler",EV,"cihazlar",old)).catch(()=>{});
  await setDoc(doc(fs,"evler",EV,"cihazlar",t),{uid:USER.uid,ad:USER.displayName||"",t:Date.now()});try{localStorage.setItem(tokKey,t)}catch(e){}toast("Bildirimler açıldı.");settingsSheet()}catch(e){toast("Bildirimler açılamadı: "+(e&&e.code?e.code:"bilinmeyen hata"))}}
 document.addEventListener("click",e=>{const b=e.target.closest('[data-a="pushon"]');if(b&&EV)pushOn()});
+
+
+/* ---------- notification content in the app ---------- */
+function sonBildirim(){const b=SV.bildirim?.son;if(!b||!b.title)return"";const d=new Date(Number(b.t)||0);const ds=isNaN(d)?"":d.getDate()+" "+AY[d.getMonth()]+" "+String(d.getHours()).padStart(2,"0")+":"+String(d.getMinutes()).padStart(2,"0");
+ return`<div class="list" style="padding:12px 14px;margin-bottom:12px;border-color:var(--red)"><div style="font-size:12px;color:var(--mute)">Son bildirim${ds?" · "+esc(ds):""}</div><div style="font-weight:600;margin:2px 0 4px">${esc(b.title)}</div><div style="font-size:15px">${esc(b.body||"")}</div></div>`}
+function bildirimGoster(t,m){st.tab="eksik";st.ek="14";closeSheet();render();openSheet(esc(t||"Akşam Sofrası"),`<p style="font-size:17px;margin:0 0 14px">${esc(m||"")}</p><button class="btn pri" data-a="close" style="width:100%;justify-content:center">Sonraki haftanın eksiklerine bak</button>`)}
+let bekleyen=null;
+(()=>{try{const p=new URLSearchParams(location.search);if(p.has("bt")){bekleyen={t:p.get("bt"),m:p.get("bm")||""};p.delete("bt");p.delete("bm");const q=p.toString();history.replaceState(null,"",location.pathname+(q?"?"+q:""))}}catch(e){}})();
+if("serviceWorker"in navigator)navigator.serviceWorker.addEventListener("message",e=>{const d=e.data||{};if(d.type==="bildirim"){if(EV)bildirimGoster(d.title,d.body);else bekleyen={t:d.title,m:d.body}}});
+function bekleyeniGoster(){if(bekleyen&&EV&&BASE.length){const b=bekleyen;bekleyen=null;bildirimGoster(b.t,b.m)}}
 
 /* ---------- boot ---------- */
 async function boot(){authMode="yukleniyor";renderAuth();try{const[a,b]=await Promise.all([fetch("data/malzeme.json").then(r=>r.json()),fetch("data/tarifler.json").then(r=>r.json())]);ING=a;BASE=b}catch(e){$("#view").innerHTML=`<p class="empty">Tarifler yüklenemedi. İnternet bağlantınızı kontrol edip sayfayı yenileyin.</p>`;return}rebuild();
